@@ -103,7 +103,8 @@ function pagar(l){var v=$('d'+l).value;if(confirm('Registrar pagamento de '+R(v)
 function conferir(){var ls=D.pendentes.filter(function(x){return $('k'+x.l).checked}).map(function(x){return{l:x.l,cod:$('c'+x.l).value,desc:$('n'+x.l).value,qtd:$('q'+x.l).value,unit:Number($('u'+x.l).value)}});
   if(!ls.length){aviso('Marque as peças conferidas.');return}acao('conferir',{linhas:ls})}
 function excluir(l){var x=D.pendentes.filter(function(x){return x.l==l})[0];if(confirm('Excluir a linha '+x.cod+' '+x.desc+'?'))acao('excluir',{l:l,cod:x.cod})}
-function marcar(v){D.pendentes.forEach(function(x){$('k'+x.l).checked=v});soma()}
+function marcar(v){var fora=0;D.pendentes.forEach(function(x){var ok=/[1-9]/.test($('c'+x.l).value)&&Number($('q'+x.l).value)>0&&Number($('u'+x.l).value)>0;$('k'+x.l).checked=v&&ok;if(v&&!ok)fora++});soma();
+if(fora)alert(fora+' peça(s) sem código, quantidade ou valor ficaram desmarcadas.')}
 function soma(){var t=0,n=0;D.pendentes.forEach(function(x){if($('k'+x.l).checked){t+=$('q'+x.l).value*$('u'+x.l).value;n+=Number($('q'+x.l).value)}});$('tot').textContent='Marcadas: '+n+' peças · '+R(t)}
 function historico(){var n=$('hc').value;if(!n){$('hist').innerHTML='';return}
   var v=D.vendas.filter(function(x){return x.cliente==n}),r=D.receber.filter(function(x){return x.cliente==n});
