@@ -32,6 +32,10 @@ function guardar(){try{localStorage.setItem('pl_venda',JSON.stringify({cesta:ces
 function atualizar(l){var usados={};return l.map(function(x){var p=D.estoque.filter(function(y){return y.cod==x.cod})[0];
   usados[x.cod]=(usados[x.cod]||0)+1;return p&&usados[x.cod]<=p.qtd?p:null}).filter(Boolean)}
 function pecas(n){return n+(n==1?' peça':' peças')}
+// parcelas: carteira e cartão; vencimento: só carteira; quem recebe: PIX e dinheiro
+var VE={bp:['CARTEIRA','CARTÃO'],bq:['PIX','DINHEIRO'],bd:['CARTEIRA']};
+function mostra(formas){return formas.indexOf(venda.f||'CARTEIRA')<0?' style="display:none"':''}
+function campos(){for(var i in VE)$(i).style.display=VE[i].indexOf($('vf').value)<0?'none':'block'}
 function totalDe(l){return l.reduce(function(s,x){return s+x.unit},0)}
 function deixarAberta(){guardaForm();if(!venda.c){aviso('Escolha a cliente para deixar a venda aberta.');return false}
   if(!cesta.length){aviso('Adicione ao menos uma peça.');return false}
@@ -121,9 +125,9 @@ venda:function(){var t=cesta.reduce(function(s,x){return s+x.unit},0);var s=func
  var ab=abertas.length?'<div class="card"><h3>Vendas abertas</h3>'+abertas.map(function(a,i){return'<div class="lin"><div><b>'+h(a.venda.c)+'</b><br>'+pecas(a.cesta.length)+' · '+R(totalDe(a.cesta))+'</div><button onclick="continuar('+i+')">Continuar</button><button class="sec" onclick="descartar('+i+')">✕</button></div>'}).join('')+'</div>':'';
  return ab+'<div class="card"><h3>Venda</h3><select id="vc"><option value="">Cliente</option>'+s(D.clientes.map(function(c){return c.nome}),venda.c)+'</select><button class="sec" onclick="guardaForm();ir(\'clientes\')">+ Nova cliente</button>'+campoCodigo('addCesta')+semEtiqueta('addCesta')+'</div>'+
  '<div class="card">'+cesta.map(function(x,i){return'<div class="lin"><div>'+x.cod+' '+h(x.desc)+'</div><b>'+R(x.unit)+'</b><button class="sec" onclick="guardaForm();cesta.splice('+i+',1);ir(\'venda\')">✕</button></div>'}).join('')+'<h3>Total: '+pecas(cesta.length)+' · '+R(t)+'</h3>'+
- 'Forma<select id="vf">'+s(['CARTEIRA','PIX','DINHEIRO','CARTÃO'],venda.f)+'</select>Parcelas<select id="vp">'+s(['1','2','3','4','5','6'],venda.p)+'</select>'+
- '<div class="lin"><div>Liberar 5x/6x</div><input type="checkbox" id="vl"'+(venda.l?' checked':'')+'></div>Quem recebe (PIX/dinheiro à vista)<select id="vq">'+s(['MARCÍLIA','PURO LUXO'],venda.q)+'</select>'+
- '1º vencimento (parcelado)<input type="date" id="vd" value="'+(venda.d||hoje30())+'"><button class="sec" onclick="deixarAberta()">⏸ Deixar em aberto</button><button onclick="salvarVenda()">Finalizar venda</button></div>'},
+ 'Forma<select id="vf" onchange="campos()">'+s(['CARTEIRA','PIX','DINHEIRO','CARTÃO'],venda.f)+'</select><div id="bp"'+mostra(['CARTEIRA','CARTÃO'])+'>Parcelas<select id="vp">'+s(['1','2','3','4','5','6'],venda.p)+'</select>'+
+ '<div class="lin"><div>Liberar 5x/6x</div><input type="checkbox" id="vl"'+(venda.l?' checked':'')+'></div></div><div id="bq"'+mostra(['PIX','DINHEIRO'])+'>Quem recebe<select id="vq">'+s(['MARCÍLIA','PURO LUXO'],venda.q)+'</select></div>'+
+ '<div id="bd"'+mostra(['CARTEIRA'])+'>1º vencimento<input type="date" id="vd" value="'+(venda.d||hoje30())+'"></div><button class="sec" onclick="deixarAberta()">⏸ Deixar em aberto</button><button onclick="salvarVenda()">Finalizar venda</button></div>'},
 receber:function(){var l=D.receber.filter(function(x){return x.saldo>0}).sort(function(a,b){return a.venc.split('/').reverse().join('').localeCompare(b.venc.split('/').reverse().join(''))});
  return'<div class="card"><h3>Parcelas em aberto</h3>Forma<select id="rf">'+opc(['PIX','DINHEIRO','CARTÃO'])+'</select>Quem recebeu<select id="rq">'+opc(['MARCÍLIA','PURO LUXO'])+'</select>'+
  (l.map(function(x){var c=D.clientes.filter(function(c){return c.nome==x.cliente})[0]||{},tel=String(c.tel||'').replace(/\D/g,'');
