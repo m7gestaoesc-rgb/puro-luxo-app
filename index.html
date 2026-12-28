@@ -38,8 +38,9 @@ function chama(fn,args,ok,falhou){
   var bom=function(x){ocupado=false;$('msg').style.display='none';ok(x)};
   var mau=function(e){ocupado=false;var m=String(e.message||e).replace(/^Error: /,'');if(m.indexOf('SESSAO')>=0){tk=null;entrar();return}if(falhou)falhou(m);else aviso(m)};
   if(typeof google!=='undefined'&&google.script){var r=google.script.run.withSuccessHandler(bom).withFailureHandler(mau);r[fn].apply(r,args);return}
-  fetch(API,{method:'POST',body:JSON.stringify({fn:fn,args:args})}).then(function(r){return r.json()})
-    .then(function(j){if(j.erro)mau({message:j.erro});else bom(j.ok)}).catch(function(){mau({message:'Sem conexão. Confira se salvou antes de repetir.'})});
+  var corta=fn=='lerFolha'&&window.AbortController?new AbortController():null;if(corta)setTimeout(function(){corta.abort()},150000);
+  fetch(API,{method:'POST',body:JSON.stringify({fn:fn,args:args}),signal:corta?corta.signal:undefined}).then(function(r){return r.json()})
+    .then(function(j){if(j.erro)mau({message:j.erro});else bom(j.ok)}).catch(function(){mau({message:corta&&corta.signal.aborted?'A leitura passou de 2 minutos e meio. O Google está lento: tente mais tarde ou lance manualmente.':'Sem conexão. Confira se salvou antes de repetir.'})});
 }
 function carregar(){chama('dados',[tk],function(d){D=d;ir(tela)})}
 function acao(a,p,depois){chama('executar',[tk,a,p],function(d){D=d;if(depois)depois();ir(tela);aviso('Salvo ✔')})}
@@ -73,19 +74,19 @@ function leu(t){
 function fecharScanner(){$('scanner').style.display='none';var l=leitor;leitor=null;if(l)l.stop().then(function(){l.clear()}).catch(function(){})}
 // fotos das folhas: uma ou várias, lidas em sequência
 function reduzir(f,ok,falhou){var img=new Image();
-  img.onload=function(){var k=Math.min(1,2000/Math.max(img.width,img.height)),c=document.createElement('canvas');c.width=img.width*k;c.height=img.height*k;c.getContext('2d').drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(img.src);ok(c.toDataURL('image/jpeg',.85).split(',')[1])};
+  img.onload=function(){var k=Math.min(1,1600/Math.max(img.width,img.height)),c=document.createElement('canvas');c.width=img.width*k;c.height=img.height*k;c.getContext('2d').drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(img.src);ok(c.toDataURL('image/jpeg',.85).split(',')[1])};
   img.onerror=function(){falhou('Não abriu a imagem.')};img.src=URL.createObjectURL(f)}
 function lerFoto(inp){var fotos=[].slice.call(inp.files),origem=$('fo').value,rel=[],lidas={};inp.value='';if(!fotos.length||ocupado)return;
   function prox(i){
     if(i>=fotos.length){$('msg').style.display='none';ir(tela);alert(rel.join('\n\n'));return}
-    var n='Foto '+(i+1)+': ',erro=function(m){rel.push(n+'NÃO LANÇADA. '+m);prox(i+1)};
+    var n='Foto '+(i+1)+': ',relogio,erro=function(m){clearInterval(relogio);rel.push(n+'NÃO LANÇADA. '+m);prox(i+1)};
     reduzir(fotos[i],function(b64){
-      chama('lerFolha',[tk,b64,origem],function(r){
+      chama('lerFolha',[tk,b64,origem],function(r){clearInterval(relogio);
         if(r.repetida&&!lidas[r.doc]&&!confirm(n+'a folha '+r.doc+' já foi lançada. Lançar de novo?')){rel.push(n+'pulada (já lançada).');prox(i+1);return}
         var soma=r.itens.reduce(function(s,x){return s+x.qtd*x.unit},0);
         chama('executar',[tk,'lote',r],function(d){D=d;lidas[r.doc]=1;
           rel.push(n+r.itens.length+' linhas, soma '+R(soma)+'.'+(r.total?' Total na folha: '+R(r.total)+(Math.abs(soma-r.total)>0.005?'. NÃO BATE, confira linha por linha.':'. Bate.'):' Sem total na folha.'));prox(i+1)},erro)},erro);
-      aviso('Lendo foto '+(i+1)+' de '+fotos.length+'...');clearTimeout($('msg').t)},erro)}
+      var seg=0,mostra=function(){aviso('Lendo foto '+(i+1)+' de '+fotos.length+'... '+seg+'s');clearTimeout($('msg').t)};mostra();relogio=setInterval(function(){seg++;mostra()},1000)},erro)}
   prox(0)}
 function chave(c){c=String(c).replace(/\D/g,'');return c?('0000'+c).slice(-4):''}
 function achar(){var c=chave($('cod').value);return D.estoque.filter(function(x){return x.cod==c})[0]}
