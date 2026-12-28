@@ -19,9 +19,10 @@ table{width:100%;border-collapse:collapse}td{padding:6px 0;border-bottom:1px sol
 .linha{border-bottom:1px solid var(--l);padding:8px 0}.par{display:flex;gap:6px}.par input[type=checkbox]{width:28px}.par button{width:auto}
 #scanner{display:none;position:fixed;inset:0;background:#000;color:#fff;z-index:8;padding:12px;text-align:center;overflow:auto}
 #video{max-width:520px;margin:auto}
+#scanner .par{max-width:520px;margin:auto}#scanner .par button{width:100%}.btnfoto{display:block;padding:11px;border-radius:8px;background:#eee6d6;color:var(--t);margin:4px 0;cursor:pointer}
 </style></head><body>
 <header><b>PURO LUXO · Marcília</b><span id="voltar" style="cursor:pointer" onclick="ir('inicio')">☰ Início</span></header>
-<main id="tela"></main><div id="msg"></div><div id="scanner"><h3 id="bip">Aponte para o código</h3><div id="video"></div><button onclick="fecharScanner()">Concluir</button></div>
+<main id="tela"></main><div id="msg"></div><div id="scanner"><h3 id="bip">Aponte para o código</h3><div id="video"></div><div class="par"><button class="sec" onclick="mudarZoom()">🔍 Zoom</button><button class="sec" onclick="trocarCamera()">🔄 Trocar câmera</button></div><label class="btnfoto">📸 Não focou? Fotografar o código<input type="file" accept="image/*" capture="environment" onchange="lerDaFoto(this)" hidden></label><button onclick="fecharScanner()">Concluir</button></div>
 <script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
 <script>
 var API='https://script.google.com/macros/s/AKfycbwb5of7J0fhMRPgpSl1GsHT6NX3yfSyQ3-wnikM2M7S9jpQYOeyYFEVlpSHd9vPsevF/exec';
@@ -54,13 +55,47 @@ function atrasada(v){var p=v.split('/');return p.length==3&&new Date(p[2],p[1]-1
 var leitor=null,aoLer=null,ultimo='',quando=0;
 function campoCodigo(fn){return'<button onclick="abrirScanner('+fn+')">📷 Bipar com a câmera</button><input id="cod" inputmode="numeric" placeholder="ou digite o código" onkeydown="if(event.key==\'Enter\')'+fn+'()"><button class="sec" onclick="'+fn+'()">Adicionar</button>'}
 function som(){try{var a=new (window.AudioContext||window.webkitAudioContext)(),o=a.createOscillator();o.connect(a.destination);o.frequency.value=1800;o.start();o.stop(a.currentTime+.12)}catch(e){}}
+// Câmera: pede alta resolução, foco contínuo e um pouco de zoom (a etiqueta é pequena e de perto não foca)
+var cams=[],camAtual=null,zoomAtual=2;
 function abrirScanner(fn){
   if(typeof google!=='undefined'&&google.script){aviso('A câmera ao vivo funciona pelo link do app. Aqui, digite o código.');return}
   if(!window.Html5Qrcode){aviso('Leitor não carregou. Digite o código.');return}
-  aoLer=fn;ultimo='';$('scanner').style.display='block';$('bip').textContent='Aponte para o código';
-  leitor=new Html5Qrcode('video');
-  leitor.start({facingMode:'environment'},{fps:12,qrbox:{width:280,height:120}},leu,function(){})
-    .catch(function(){fecharScanner();aviso('Não abriu a câmera. Libere a permissão ou digite o código.')});
+  aoLer=fn;ultimo='';$('scanner').style.display='block';$('bip').textContent='Afaste um palmo e centralize o código';
+  ligar();
+}
+function novoLeitor(){return new Html5Qrcode('video',{experimentalFeatures:{useBarCodeDetectorIfSupported:true},verbose:false})}
+function ligar(){
+  var l=leitor=novoLeitor(),v={width:{ideal:1920},height:{ideal:1080}};
+  if(camAtual)v.deviceId={exact:camAtual};else v.facingMode='environment';
+  l.start({facingMode:'environment'},{fps:12,videoConstraints:v,qrbox:function(w,h){return{width:Math.floor(w*.85),height:Math.floor(h*.4)}}},leu,function(){})
+    .then(function(){if(leitor!==l){l.stop();return}ajustar();if(!cams.length)Html5Qrcode.getCameras().then(function(c){cams=c.filter(function(x){return!/front|frontal|user/i.test(x.label)})}).catch(function(){})})
+    .catch(function(){if(camAtual){camAtual=null;ligar();return}fecharScanner();aviso('Não abriu a câmera. Libere a permissão ou digite o código.')});
+}
+function capacidades(){try{return leitor.getRunningTrackCapabilities()||{}}catch(e){return{}}}
+function aplicar(o){try{leitor.applyVideoConstraints({advanced:[o]}).catch(function(){})}catch(e){}}
+function ajustar(){
+  var c=capacidades();
+  if(c.focusMode&&c.focusMode.indexOf('continuous')>=0)aplicar({focusMode:'continuous'});
+  if(c.zoom)setTimeout(function(){aplicar({zoom:Math.min(c.zoom.max,Math.max(c.zoom.min,zoomAtual))})},300);
+}
+function mudarZoom(){var c=capacidades();if(!c.zoom){aviso('Esta câmera não tem zoom.');return}
+  zoomAtual=zoomAtual>=3?1:zoomAtual+1;ajustar();aviso('Zoom '+zoomAtual+'x')}
+function desligar(){var l=leitor;leitor=null;if(!l)return Promise.resolve();
+  try{return l.stop().then(function(){l.clear()}).catch(function(){})}catch(e){return Promise.resolve()}}
+// celulares com várias lentes: nem sempre a primeira é a que foca
+function trocarCamera(){if(cams.length<2){aviso('Só há uma câmera disponível.');return}
+  var i=cams.map(function(x){return x.id}).indexOf(camAtual);i=(i+1)%cams.length;camAtual=cams[i].id;
+  desligar().then(function(){if($('scanner').style.display!='none'){ligar();aviso('Câmera '+(i+1)+' de '+cams.length)}})}
+// reserva: foto pela câmera do celular, que foca sozinha
+function lerDaFoto(inp){var f=inp.files&&inp.files[0];inp.value='';if(!f)return;
+  var falhou=function(){aviso('Não li o código na foto. Aproxime, sem tremer, ou digite.')};
+  var achou=function(t){ultimo='';leu(t)};
+  desligar().then(function(){
+    var reserva=function(){var l=novoLeitor();return l.scanFile(f,false).then(achou)};
+    if(!window.BarcodeDetector)return reserva();
+    return createImageBitmap(f).then(function(img){return new BarcodeDetector().detect(img)}).then(function(r){
+      if(!r.length)return reserva();achou(r[0].rawValue)}).catch(reserva);
+  }).catch(falhou);
 }
 function leu(t){
   var d=String(t).replace(/\D/g,''),agora=Date.now();
@@ -70,7 +105,7 @@ function leu(t){
   ultimo=d;quando=agora;som();$('bip').textContent='Bip: '+d.slice(4);
   if($('cod')){$('cod').value=d;aoLer()}
 }
-function fecharScanner(){$('scanner').style.display='none';var l=leitor;leitor=null;if(l)l.stop().then(function(){l.clear()}).catch(function(){})}
+function fecharScanner(){$('scanner').style.display='none';desligar()}
 function chave(c){c=String(c).trim().toUpperCase();if(/^S\d{3,}$/.test(c))return c;c=c.replace(/\D/g,'');return c?('0000'+c).slice(-4):''}
 function semEtiqueta(fn){var l=D.estoque.filter(function(x){return x.cod.charAt(0)=='S'});if(!l.length)return'';
   return'<h3>Peças sem código</h3>'+l.map(function(x){return'<div class="lin"><div>'+h(x.desc)+' · '+x.qtd+' un</div><b>'+R(x.unit)+'</b><button class="sec" onclick="escolher(\''+x.cod+'\','+fn+')">+</button></div>'}).join('')}
