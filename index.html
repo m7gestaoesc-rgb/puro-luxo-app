@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Puro Luxo - Marcília</title>
+<style>
+:root{--o:#9a7b3f;--f:#faf7f1;--t:#2b2620;--l:#e6dcc8}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,Arial;background:var(--f);color:var(--t);font-size:16px}
+header{background:var(--t);color:#f1e3bd;padding:12px 16px;display:flex;justify-content:space-between;align-items:center}
+main{max-width:720px;margin:auto;padding:12px}
+.grade{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.card{background:#fff;border:1px solid var(--l);border-radius:12px;padding:14px;margin-bottom:10px}
+button.card{font-size:17px;font-weight:600;text-align:left;cursor:pointer;margin:0;min-height:86px}
+button.card small{display:block;font-weight:400;color:#766;margin-top:6px}
+input,select,button{font:inherit;padding:11px;border:1px solid var(--l);border-radius:8px;width:100%;margin:4px 0;background:#fff;color:var(--t)}
+button{background:var(--o);color:#fff;border:0;cursor:pointer}button.card{background:#fff;color:var(--t)}
+button.sec{background:#eee6d6;color:var(--t)}
+.lin{display:flex;gap:8px;align-items:center;border-bottom:1px solid var(--l);padding:8px 0}.lin>div:first-child{flex:1}
+.lin button,.lin input{width:auto;margin:0}.lin input[type=number]{width:80px}.lin input[type=checkbox]{width:22px;height:22px}
+table{width:100%;border-collapse:collapse}td{padding:6px 0;border-bottom:1px solid var(--l)}td:last-child{text-align:right}
+.atr{color:#b3261e}h3{margin:6px 0}#msg{position:fixed;left:12px;right:12px;bottom:12px;background:var(--t);color:#fff;padding:12px;border-radius:8px;display:none;z-index:9}
+.linha{border-bottom:1px solid var(--l);padding:8px 0}.par{display:flex;gap:6px}.par input[type=checkbox]{width:28px}.par button{width:auto}
+#scanner{display:none;position:fixed;inset:0;background:#000;color:#fff;z-index:8;padding:12px;text-align:center;overflow:auto}
+#video{max-width:520px;margin:auto}
+</style></head><body>
+<header><b>PURO LUXO · Marcília</b><span id="voltar" style="cursor:pointer" onclick="ir('inicio')">☰ Início</span></header>
+<main id="tela"></main><div id="msg"></div><div id="scanner"><h3 id="bip">Aponte para o código</h3><div id="video"></div><button onclick="fecharScanner()">Concluir</button></div>
+<script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<script>
+var API='https://script.google.com/macros/s/AKfycbwb5of7J0fhMRPgpSl1GsHT6NX3yfSyQ3-wnikM2M7S9jpQYOeyYFEVlpSHd9vPsevF/exec';
+var D=null,tk=null,tela='inicio',cesta=[],venda={};
+try{tk=localStorage.getItem('pl_tk')}catch(e){}
+var doLink=typeof location!=="undefined"&&/[#&]k=(\w+)/.exec(location.hash);if(doLink){tk=doLink[1];try{localStorage.setItem('pl_tk',tk)}catch(e){}}
+var $=function(i){return document.getElementById(i)};
+function h(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return'&#'+c.charCodeAt(0)+';'})}
+function R(v){return Number(v||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})}
+function aviso(m){var e=$('msg');e.textContent=m;e.style.display='block';clearTimeout(e.t);e.t=setTimeout(function(){e.style.display='none'},4000)}
+var ocupado=false;
+function chama(fn,args,ok){
+  if(ocupado)return;ocupado=true;aviso('Aguarde...');
+  var bom=function(x){ocupado=false;$('msg').style.display='none';ok(x)};
+  var mau=function(e){ocupado=false;var m=String(e.message||e).replace(/^Error: /,'');if(m.indexOf('SESSAO')>=0){tk=null;entrar();return}aviso(m)};
+  if(typeof google!=='undefined'&&google.script){var r=google.script.run.withSuccessHandler(bom).withFailureHandler(mau);r[fn].apply(r,args);return}
+  fetch(API,{method:'POST',body:JSON.stringify({fn:fn,args:args})}).then(function(r){return r.json()})
+    .then(function(j){if(j.erro)mau({message:j.erro});else bom(j.ok)}).catch(function(){mau({message:'Sem conexão. Confira se salvou antes de repetir.'})});
+}
+function carregar(){chama('dados',[tk],function(d){D=d;ir(tela)})}
+function acao(a,p,depois){chama('executar',[tk,a,p],function(d){D=d;if(depois)depois();ir(tela);aviso('Salvo ✔')})}
+function entrar(){$('tela').innerHTML='<div class="card"><h3>Abra pelo seu link</h3><p>Este painel só abre pelo link completo que foi enviado a você.</p></div>'}
+function ir(t){tela=t;if(!D)return;$('tela').innerHTML=TELAS[t]();window.scrollTo(0,0)}
+function card(t,n,s){return'<button class="card" onclick="ir(\''+t+'\')">'+n+'<small>'+s+'</small></button>'}
+function opc(l){return l.map(function(x){return'<option>'+h(x)+'</option>'}).join('')}
+function tab(l){return'<table>'+l.map(function(x){return'<tr><td>'+x[0]+'</td><td>'+x[1]+'</td></tr>'}).join('')+'</table>'}
+function hoje30(){var d=new Date();d.setDate(d.getDate()+30);return d.toISOString().slice(0,10)}
+function atrasada(v){var p=v.split('/');return p.length==3&&new Date(p[2],p[1]-1,p[0],23,59)<new Date()}
+// bip: câmera ao vivo (só funciona pelo link do app) ou digitação
+var leitor=null,aoLer=null,ultimo='',quando=0;
+function campoCodigo(fn){return'<button onclick="abrirScanner('+fn+')">📷 Bipar com a câmera</button><input id="cod" inputmode="numeric" placeholder="ou digite o código" onkeydown="if(event.key==\'Enter\')'+fn+'()"><button class="sec" onclick="'+fn+'()">Adicionar</button>'}
+function som(){try{var a=new (window.AudioContext||window.webkitAudioContext)(),o=a.createOscillator();o.connect(a.destination);o.frequency.value=1800;o.start();o.stop(a.currentTime+.12)}catch(e){}}
+function abrirScanner(fn){
+  if(typeof google!=='undefined'&&google.script){aviso('A câmera ao vivo funciona pelo link do app. Aqui, digite o código.');return}
+  if(!window.Html5Qrcode){aviso('Leitor não carregou. Digite o código.');return}
+  aoLer=fn;ultimo='';$('scanner').style.display='block';$('bip').textContent='Aponte para o código';
+  leitor=new Html5Qrcode('video');
+  leitor.start({facingMode:'environment'},{fps:12,qrbox:{width:280,height:120}},leu,function(){})
+    .catch(function(){fecharScanner();aviso('Não abriu a câmera. Libere a permissão ou digite o código.')});
+}
+function leu(t){
+  var d=String(t).replace(/\D/g,''),agora=Date.now();
+  // a etiqueta repete o código de 4 dígitos: serve de conferência contra leitura errada
+  if(!(d.length==8&&d.slice(0,4)==d.slice(4)))return;
+  if(ocupado||(d==ultimo&&agora-quando<2500)){if(d==ultimo)quando=agora;return}
+  ultimo=d;quando=agora;som();$('bip').textContent='Bip: '+d.slice(4);
+  if($('cod')){$('cod').value=d;aoLer()}
+}
+function fecharScanner(){$('scanner').style.display='none';var l=leitor;leitor=null;if(l)l.stop().then(function(){l.clear()}).catch(function(){})}
+// foto da folha: reduz a imagem antes de enviar
+function lerFoto(inp){var f=inp.files[0];if(!f)return;var img=new Image();
+  img.onload=function(){var k=Math.min(1,2000/Math.max(img.width,img.height)),c=document.createElement('canvas');c.width=img.width*k;c.height=img.height*k;c.getContext('2d').drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(img.src);inp.value='';
+    chama('lerFolha',[tk,c.toDataURL('image/jpeg',.85).split(',')[1],$('fo').value],function(r){
+      if(r.repetida&&!confirm('A folha '+r.doc+' já foi lançada. Lançar de novo?'))return;
+      var soma=r.itens.reduce(function(s,i){return s+i.qtd*i.unit},0);
+      acao('lote',r,function(){alert('Li '+r.itens.length+' linhas, soma '+R(soma)+'.'+(r.total?' Total na folha: '+R(r.total)+(Math.abs(soma-r.total)>0.005?'. NÃO BATE, confira linha por linha.':'. Bate.'):' Não achei o total na folha.'))})})};
+  img.src=URL.createObjectURL(f)}
+function chave(c){c=String(c).replace(/\D/g,'');return c?('0000'+c).slice(-4):''}
+function achar(){var c=chave($('cod').value);return D.estoque.filter(function(x){return x.cod==c})[0]}
+function addCesta(){var p=achar();if(!p){aviso('Código fora do estoque (ou sem conferência).');return}
+  if(cesta.filter(function(x){return x.cod==p.cod}).length>=p.qtd){aviso('Não há mais unidades.');return}
+  guardaForm();cesta.push(p);ir('venda')}
+function guardaForm(){if($('vc'))venda={c:$('vc').value,f:$('vf').value,p:$('vp').value,q:$('vq').value,d:$('vd').value,l:$('vl').checked}}
+function salvarVenda(){guardaForm();acao('venda',{cliente:venda.c,forma:venda.f,parcelas:venda.p,quem:venda.q,primeiroVenc:venda.d,liberar:venda.l,itens:cesta.map(function(x){return{cod:x.cod}})},function(){cesta=[];venda={}})}
+function devolver(){var p=achar();if(!p){aviso('Código fora do estoque.');return}
+  if(confirm('Devolver 1 un. '+p.cod+' '+p.desc+' ('+R(p.unit)+')?'))acao('devolver',{cod:p.cod,qtd:1})}
+function receber(l){var r=D.receber.filter(function(x){return x.l==l})[0];var v=$('r'+l).value;
+  if(confirm('Receber '+R(v)+' de '+r.cliente+' ('+$('rf').value+', para '+$('rq').value+')?'))acao('receber',{l:l,cliente:r.cliente,valor:Number(v),forma:$('rf').value,quem:$('rq').value})}
+function pagar(l){var v=$('d'+l).value;if(confirm('Registrar pagamento de '+R(v)+' à Puro Luxo?'))acao('pagarDup',{l:l,valor:Number(v)})}
+function conferir(){var ls=D.pendentes.filter(function(x){return $('k'+x.l).checked}).map(function(x){return{l:x.l,cod:$('c'+x.l).value,desc:$('n'+x.l).value,qtd:$('q'+x.l).value,unit:Number($('u'+x.l).value)}});
+  if(!ls.length){aviso('Marque as peças conferidas.');return}acao('conferir',{linhas:ls})}
+function excluir(l){var x=D.pendentes.filter(function(x){return x.l==l})[0];if(confirm('Excluir a linha '+x.cod+' '+x.desc+'?'))acao('excluir',{l:l,cod:x.cod})}
+function marcar(v){D.pendentes.forEach(function(x){$('k'+x.l).checked=v});soma()}
+function soma(){var t=0,n=0;D.pendentes.forEach(function(x){if($('k'+x.l).checked){t+=$('q'+x.l).value*$('u'+x.l).value;n+=Number($('q'+x.l).value)}});$('tot').textContent='Marcadas: '+n+' peças · '+R(t)}
+function historico(){var n=$('hc').value;if(!n){$('hist').innerHTML='';return}
+  var v=D.vendas.filter(function(x){return x.cliente==n}),r=D.receber.filter(function(x){return x.cliente==n});
+  $('hist').innerHTML='<h3>Compras</h3>'+tab(v.map(function(x){return[x.data+' · '+x.qtd+'x '+h(x.desc)+' · '+x.forma,R(x.valor)]}))+
+   '<h3>Parcelas</h3>'+tab(r.map(function(x){return[x.parcela+' · vence '+x.venc+(x.saldo?'':' · pago '+x.dataPg),x.saldo?'<b>'+R(x.saldo)+'</b>':'✔ '+R(x.pago)]}))}
+var TELAS={
+inicio:function(){var a=D.acerto,g=D.ganho;return'<div class="grade">'+card('venda','🛍️ Venda','Bipar e receber')+card('receber','💰 Receber',R(g.aReceber)+' em aberto')+
+ card('clientes','👤 Clientes',D.clientes.length+' cadastradas')+card('entrada','📦 Mercadoria',D.pendentes.length+' para conferir')+
+ card('devolucao','↩️ Devolução',D.estoque.reduce(function(s,x){return s+x.qtd},0)+' peças no estoque')+card('fechamento','🧾 Fechamento',R(a.vendido)+' vendidos')+
+ card('duplicatas','📑 Duplicatas',R(g.devendo)+' a pagar')+card('ganho','✨ Meu ganho',R(g.previsto))+'</div>'},
+clientes:function(){return'<div class="card"><h3>Nova cliente</h3><input id="cn" placeholder="Nome"><input id="ct" inputmode="tel" placeholder="Telefone com DDD"><button onclick="acao(\'cliente\',{nome:$(\'cn\').value,tel:$(\'ct\').value})">Cadastrar</button></div>'+
+ '<div class="card"><h3>Histórico</h3><select id="hc" onchange="historico()"><option value="">Escolha</option>'+opc(D.clientes.map(function(c){return c.nome}))+'</select><div id="hist"></div></div>'},
+venda:function(){var t=cesta.reduce(function(s,x){return s+x.unit},0);var s=function(l,v){return l.map(function(x){return'<option'+(x==v?' selected':'')+'>'+h(x)+'</option>'}).join('')};
+ return'<div class="card"><h3>Venda</h3><select id="vc"><option value="">Cliente</option>'+s(D.clientes.map(function(c){return c.nome}),venda.c)+'</select><button class="sec" onclick="guardaForm();ir(\'clientes\')">+ Nova cliente</button>'+campoCodigo('addCesta')+'</div>'+
+ '<div class="card">'+cesta.map(function(x,i){return'<div class="lin"><div>'+x.cod+' '+h(x.desc)+'</div><b>'+R(x.unit)+'</b><button class="sec" onclick="guardaForm();cesta.splice('+i+',1);ir(\'venda\')">✕</button></div>'}).join('')+'<h3>Total '+R(t)+'</h3>'+
+ 'Forma<select id="vf">'+s(['CARTEIRA','PIX','DINHEIRO','CARTÃO'],venda.f)+'</select>Parcelas<select id="vp">'+s(['1','2','3','4','5','6'],venda.p)+'</select>'+
+ '<div class="lin"><div>Liberar 5x/6x</div><input type="checkbox" id="vl"'+(venda.l?' checked':'')+'></div>Quem recebe (PIX/dinheiro à vista)<select id="vq">'+s(['MARCÍLIA','PURO LUXO'],venda.q)+'</select>'+
+ '1º vencimento (parcelado)<input type="date" id="vd" value="'+(venda.d||hoje30())+'"><button onclick="salvarVenda()">Finalizar venda</button></div>'},
+receber:function(){var l=D.receber.filter(function(x){return x.saldo>0}).sort(function(a,b){return a.venc.split('/').reverse().join('').localeCompare(b.venc.split('/').reverse().join(''))});
+ return'<div class="card"><h3>Parcelas em aberto</h3>Forma<select id="rf">'+opc(['PIX','DINHEIRO','CARTÃO'])+'</select>Quem recebeu<select id="rq">'+opc(['MARCÍLIA','PURO LUXO'])+'</select>'+
+ (l.map(function(x){var c=D.clientes.filter(function(c){return c.nome==x.cliente})[0]||{},tel=String(c.tel||'').replace(/\D/g,'');
+ return'<div class="lin"><div class="'+(atrasada(x.venc)?'atr':'')+'"><b>'+h(x.cliente)+'</b><br>'+x.parcela+' · '+x.venc+(tel?' · <a target="_blank" href="https://wa.me/55'+tel+'?text='+encodeURIComponent('Oi! Passando para lembrar da parcela '+x.parcela+' de '+R(x.saldo)+', vencimento '+x.venc+'.')+'">WhatsApp</a>':'')+'</div><input type="number" step="0.01" id="r'+x.l+'" value="'+x.saldo+'"><button onclick="receber('+x.l+')">✔</button></div>'}).join('')||'<p>Nada em aberto.</p>')+'</div>'},
+entrada:function(){var tot={};D.pendentes.forEach(function(x){tot[x.doc]=(tot[x.doc]||0)+x.qtd*x.unit});
+ return'<div class="card"><h3>Ler folha por foto</h3><select id="fo"><option>REMESSA</option><option>NOTINHA</option></select><button onclick="$(\'foto\').click()">📷 Fotografar folha</button><input id="foto" type="file" accept="image/*" style="display:none" onchange="lerFoto(this)"></div>'+
+ '<div class="card"><h3>Cadastrar manualmente</h3><select id="eo"><option>REMESSA</option><option>NOTINHA</option></select><input id="ed" placeholder="Nº ou data da folha"><input id="ec" inputmode="numeric" placeholder="Código"><input id="en" placeholder="Descrição"><input id="eq" type="number" value="1"><input id="eu" type="number" step="0.01" placeholder="Valor unitário">'+
+ '<button onclick="acao(\'entrada\',{origem:$(\'eo\').value,doc:$(\'ed\').value,cod:$(\'ec\').value,desc:$(\'en\').value,qtd:$(\'eq\').value,unit:Number($(\'eu\').value)})">Lançar para conferência</button></div>'+
+ '<div class="card"><h3>Conferência</h3>'+Object.keys(tot).map(function(d){return'<div>Folha '+h(d)+': '+R(tot[d])+' a conferir</div>'}).join('')+'<b id="tot">Marcadas: 0 peças</b><button class="sec" onclick="marcar(true)">Marcar todas</button>'+
+ D.pendentes.map(function(x){return'<div class="linha"><small>'+h(x.doc)+'</small><div class="par"><input id="c'+x.l+'" value="'+h(x.cod)+'" inputmode="numeric"><input id="n'+x.l+'" value="'+h(x.desc)+'"></div><div class="par"><input type="number" id="q'+x.l+'" value="'+x.qtd+'" onchange="soma()"><input type="number" step="0.01" id="u'+x.l+'" value="'+x.unit+'" onchange="soma()"><input type="checkbox" id="k'+x.l+'" onchange="soma()"><button class="sec" onclick="excluir('+x.l+')">✕</button></div></div>'}).join('')+
+ '<button onclick="conferir()">OK, cadastrar marcadas</button></div>'},
+devolucao:function(){return'<div class="card"><h3>Devolução</h3>'+campoCodigo('devolver')+'</div><div class="card"><h3>Estoque</h3>'+tab(D.estoque.map(function(x){return[x.cod+' '+h(x.desc)+' · '+x.qtd+' un',R(x.unit)]}))+'</div>'},
+fechamento:function(){var a=D.acerto;return'<div class="card"><h3>Acerto em aberto</h3>'+tab([['Remessa',R(a.remessa)],['Notinhas',R(a.notinhas)],['Devoluções já feitas',R(a.devolvido)],['Sobra nas bandejas (vai devolver)',R(a.sobra)],['<b>Total vendido</b>','<b>'+R(a.vendido)+'</b>'],['Peças: vieram / devolver / vendidas',a.pVieram+' / '+(a.pDev+a.pSobra)+' / '+a.pVend],['Diferença sem explicação',a.diferenca?'<b class="atr">'+R(a.diferenca)+'</b>':R(0)],['Parte da Puro Luxo',R(a.parteEmpresa)],['Cartão e PIX já na empresa',R(a.direto)],['PIX e dinheiro com a Marcília',R(a.comMarcilia)],['<b>Ganho da Marcília</b>','<b>'+R(a.ganho)+'</b>']])+
+ (a.pendentes?'<p class="atr">Há '+a.pendentes+' peças sem conferência.</p>':'')+'<button onclick="if(confirm(\'Fechar o acerto? As peças que sobraram viram devolução e são geradas 3 duplicatas.\'))acao(\'fechar\',{})">Fechar acerto</button></div>'+
+ '<div class="card"><h3>Vendas do acerto</h3>'+tab(a.itens.map(function(x){return[h(x.cliente)+' · '+h(x.desc)+' · '+x.forma+(x.quem?' → '+x.quem:''),R(x.valor)]}))+'</div>'},
+duplicatas:function(){return'<div class="card"><h3>Em aberto</h3>'+(D.duplicatas.filter(function(x){return x.saldo>0}).map(function(x){return'<div class="lin"><div><b>'+h(x.mes)+' · '+h(x.n)+'</b><br>cheio '+R(x.cheio)+(x.abat?' · já pago '+R(x.abat):'')+'<br>a pagar <b>'+R(x.saldo)+'</b></div><input type="number" step="0.01" id="d'+x.l+'" value="'+x.saldo+'"><button onclick="pagar('+x.l+')">Pagar</button></div>'}).join('')||'<p>Nada em aberto.</p>')+'</div>'+
+ '<div class="card"><h3>Lançar duplicata do caderno</h3><input id="am" placeholder="Mês (ex.: 10/2026)"><input id="an" placeholder="Parcela (ex.: 2/3)"><input id="ac" type="number" step="0.01" placeholder="Valor cheio (sem o desconto)"><input id="ap" type="number" step="0.01" placeholder="Quanto já pagou (com desconto)"><button onclick="acao(\'dupAntiga\',{mes:$(\'am\').value,n:$(\'an\').value,cheio:Number($(\'ac\').value),pago:Number($(\'ap\').value)})">Lançar</button></div>'},
+ganho:function(){var g=D.ganho;return'<div class="card"><h3>Meu ganho</h3>'+tab([['<b>Comissão sobre tudo que vendeu ('+Math.round(D.comissao*100)+'%)</b>','<b>'+R(g.previsto)+'</b>'],['Entrou na mão dela',R(g.recebido)],['Já pagou de duplicata',R(g.pago)],['<b>Caixa hoje</b>','<b>'+R(g.recebido-g.pago)+'</b>'],['Falta receber das clientes',R(g.aReceber)],['Falta pagar de duplicata',R(g.devendo)],['<b>Saldo depois de tudo</b>','<b>'+R(g.recebido+g.aReceber-g.pago-g.devendo)+'</b>']])+'</div>'}
+};
+if(tk)carregar();else entrar();
+</script></body></html>
