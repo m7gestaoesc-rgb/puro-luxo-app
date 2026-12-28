@@ -33,10 +33,10 @@ function h(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return'
 function R(v){return Number(v||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})}
 function aviso(m){var e=$('msg');e.textContent=m;e.style.display='block';clearTimeout(e.t);e.t=setTimeout(function(){e.style.display='none'},4000)}
 var ocupado=false;
-function chama(fn,args,ok){
+function chama(fn,args,ok,falhou){
   if(ocupado)return;ocupado=true;aviso('Aguarde...');
   var bom=function(x){ocupado=false;$('msg').style.display='none';ok(x)};
-  var mau=function(e){ocupado=false;var m=String(e.message||e).replace(/^Error: /,'');if(m.indexOf('SESSAO')>=0){tk=null;entrar();return}aviso(m)};
+  var mau=function(e){ocupado=false;var m=String(e.message||e).replace(/^Error: /,'');if(m.indexOf('SESSAO')>=0){tk=null;entrar();return}if(falhou)falhou(m);else aviso(m)};
   if(typeof google!=='undefined'&&google.script){var r=google.script.run.withSuccessHandler(bom).withFailureHandler(mau);r[fn].apply(r,args);return}
   fetch(API,{method:'POST',body:JSON.stringify({fn:fn,args:args})}).then(function(r){return r.json()})
     .then(function(j){if(j.erro)mau({message:j.erro});else bom(j.ok)}).catch(function(){mau({message:'Sem conexão. Confira se salvou antes de repetir.'})});
@@ -71,14 +71,22 @@ function leu(t){
   if($('cod')){$('cod').value=d;aoLer()}
 }
 function fecharScanner(){$('scanner').style.display='none';var l=leitor;leitor=null;if(l)l.stop().then(function(){l.clear()}).catch(function(){})}
-// foto da folha: reduz a imagem antes de enviar
-function lerFoto(inp){var f=inp.files[0];if(!f)return;var img=new Image();
-  img.onload=function(){var k=Math.min(1,2000/Math.max(img.width,img.height)),c=document.createElement('canvas');c.width=img.width*k;c.height=img.height*k;c.getContext('2d').drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(img.src);inp.value='';
-    chama('lerFolha',[tk,c.toDataURL('image/jpeg',.85).split(',')[1],$('fo').value],function(r){
-      if(r.repetida&&!confirm('A folha '+r.doc+' já foi lançada. Lançar de novo?'))return;
-      var soma=r.itens.reduce(function(s,i){return s+i.qtd*i.unit},0);
-      acao('lote',r,function(){alert('Li '+r.itens.length+' linhas, soma '+R(soma)+'.'+(r.total?' Total na folha: '+R(r.total)+(Math.abs(soma-r.total)>0.005?'. NÃO BATE, confira linha por linha.':'. Bate.'):' Não achei o total na folha.'))})})};
-  img.src=URL.createObjectURL(f)}
+// fotos das folhas: uma ou várias, lidas em sequência
+function reduzir(f,ok,falhou){var img=new Image();
+  img.onload=function(){var k=Math.min(1,2000/Math.max(img.width,img.height)),c=document.createElement('canvas');c.width=img.width*k;c.height=img.height*k;c.getContext('2d').drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(img.src);ok(c.toDataURL('image/jpeg',.85).split(',')[1])};
+  img.onerror=function(){falhou('Não abriu a imagem.')};img.src=URL.createObjectURL(f)}
+function lerFoto(inp){var fotos=[].slice.call(inp.files),origem=$('fo').value,rel=[],lidas={};inp.value='';if(!fotos.length||ocupado)return;
+  function prox(i){
+    if(i>=fotos.length){ir(tela);alert(rel.join('\n\n'));return}
+    var n='Foto '+(i+1)+': ',erro=function(m){rel.push(n+'NÃO LANÇADA. '+m);prox(i+1)};
+    reduzir(fotos[i],function(b64){
+      chama('lerFolha',[tk,b64,origem],function(r){
+        if(r.repetida&&!lidas[r.doc]&&!confirm(n+'a folha '+r.doc+' já foi lançada. Lançar de novo?')){rel.push(n+'pulada (já lançada).');prox(i+1);return}
+        var soma=r.itens.reduce(function(s,x){return s+x.qtd*x.unit},0);
+        chama('executar',[tk,'lote',r],function(d){D=d;lidas[r.doc]=1;
+          rel.push(n+r.itens.length+' linhas, soma '+R(soma)+'.'+(r.total?' Total na folha: '+R(r.total)+(Math.abs(soma-r.total)>0.005?'. NÃO BATE, confira linha por linha.':'. Bate.'):' Sem total na folha.'));prox(i+1)},erro)},erro);
+      aviso('Lendo foto '+(i+1)+' de '+fotos.length+'...');clearTimeout($('msg').t)},erro)}
+  prox(0)}
 function chave(c){c=String(c).replace(/\D/g,'');return c?('0000'+c).slice(-4):''}
 function achar(){var c=chave($('cod').value);return D.estoque.filter(function(x){return x.cod==c})[0]}
 function addCesta(){var p=achar();if(!p){aviso('Código fora do estoque (ou sem conferência).');return}
@@ -118,7 +126,7 @@ receber:function(){var l=D.receber.filter(function(x){return x.saldo>0}).sort(fu
  (l.map(function(x){var c=D.clientes.filter(function(c){return c.nome==x.cliente})[0]||{},tel=String(c.tel||'').replace(/\D/g,'');
  return'<div class="lin"><div class="'+(atrasada(x.venc)?'atr':'')+'"><b>'+h(x.cliente)+'</b><br>'+x.parcela+' · '+x.venc+(tel?' · <a target="_blank" href="https://wa.me/55'+tel+'?text='+encodeURIComponent('Oi! Passando para lembrar da parcela '+x.parcela+' de '+R(x.saldo)+', vencimento '+x.venc+'.')+'">WhatsApp</a>':'')+'</div><input type="number" step="0.01" id="r'+x.l+'" value="'+x.saldo+'"><button onclick="receber('+x.l+')">✔</button></div>'}).join('')||'<p>Nada em aberto.</p>')+'</div>'},
 entrada:function(){var tot={};D.pendentes.forEach(function(x){tot[x.doc]=(tot[x.doc]||0)+x.qtd*x.unit});
- return'<div class="card"><h3>Ler folha por foto</h3><select id="fo"><option>REMESSA</option><option>NOTINHA</option></select><button onclick="$(\'foto\').click()">📷 Fotografar folha</button><input id="foto" type="file" accept="image/*" style="display:none" onchange="lerFoto(this)"></div>'+
+ return'<div class="card"><h3>Ler folha por foto</h3><select id="fo"><option>REMESSA</option><option>NOTINHA</option></select><button onclick="$(\'foto\').click()">📷 Tirar foto</button><input id="foto" type="file" accept="image/*" capture="environment" style="display:none" onchange="lerFoto(this)"><button class="sec" onclick="$(\'fotos\').click()">🖼️ Escolher várias fotos</button><input id="fotos" type="file" accept="image/*" multiple style="display:none" onchange="lerFoto(this)"></div>'+
  '<div class="card"><h3>Cadastrar manualmente</h3><select id="eo"><option>REMESSA</option><option>NOTINHA</option></select><input id="ed" placeholder="Nº ou data da folha"><input id="ec" inputmode="numeric" placeholder="Código"><input id="en" placeholder="Descrição"><input id="eq" type="number" value="1"><input id="eu" type="number" step="0.01" placeholder="Valor unitário">'+
  '<button onclick="acao(\'entrada\',{origem:$(\'eo\').value,doc:$(\'ed\').value,cod:$(\'ec\').value,desc:$(\'en\').value,qtd:$(\'eq\').value,unit:Number($(\'eu\').value)})">Lançar para conferência</button></div>'+
  '<div class="card"><h3>Conferência</h3>'+Object.keys(tot).map(function(d){return'<div>Folha '+h(d)+': '+R(tot[d])+' a conferir</div>'}).join('')+'<b id="tot">Marcadas: 0 peças</b><button class="sec" onclick="marcar(true)">Marcar todas</button>'+
