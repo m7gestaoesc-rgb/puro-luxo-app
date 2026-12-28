@@ -77,7 +77,7 @@ function reduzir(f,ok,falhou){var img=new Image();
   img.onerror=function(){falhou('Não abriu a imagem.')};img.src=URL.createObjectURL(f)}
 function lerFoto(inp){var fotos=[].slice.call(inp.files),origem=$('fo').value,rel=[],lidas={};inp.value='';if(!fotos.length||ocupado)return;
   function prox(i){
-    if(i>=fotos.length){ir(tela);alert(rel.join('\n\n'));return}
+    if(i>=fotos.length){$('msg').style.display='none';ir(tela);alert(rel.join('\n\n'));return}
     var n='Foto '+(i+1)+': ',erro=function(m){rel.push(n+'NÃO LANÇADA. '+m);prox(i+1)};
     reduzir(fotos[i],function(b64){
       chama('lerFolha',[tk,b64,origem],function(r){
