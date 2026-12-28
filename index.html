@@ -38,9 +38,8 @@ function chama(fn,args,ok,falhou){
   var bom=function(x){ocupado=false;$('msg').style.display='none';ok(x)};
   var mau=function(e){ocupado=false;var m=String(e.message||e).replace(/^Error: /,'');if(m.indexOf('SESSAO')>=0){tk=null;entrar();return}if(falhou)falhou(m);else aviso(m)};
   if(typeof google!=='undefined'&&google.script){var r=google.script.run.withSuccessHandler(bom).withFailureHandler(mau);r[fn].apply(r,args);return}
-  var corta=fn=='lerFolha'&&window.AbortController?new AbortController():null;if(corta)setTimeout(function(){corta.abort()},150000);
-  fetch(API,{method:'POST',body:JSON.stringify({fn:fn,args:args}),signal:corta?corta.signal:undefined}).then(function(r){return r.json()})
-    .then(function(j){if(j.erro)mau({message:j.erro});else bom(j.ok)}).catch(function(){mau({message:corta&&corta.signal.aborted?'A leitura passou de 2 minutos e meio. O Google está lento: tente mais tarde ou lance manualmente.':'Sem conexão. Confira se salvou antes de repetir.'})});
+  fetch(API,{method:'POST',body:JSON.stringify({fn:fn,args:args})}).then(function(r){return r.json()})
+    .then(function(j){if(j.erro)mau({message:j.erro});else bom(j.ok)}).catch(function(){mau({message:'Sem conexão. Confira se salvou antes de repetir.'})});
 }
 function carregar(){chama('dados',[tk],function(d){D=d;ir(tela)})}
 function acao(a,p,depois){chama('executar',[tk,a,p],function(d){D=d;if(depois)depois();ir(tela);aviso('Salvo ✔')})}
@@ -72,23 +71,10 @@ function leu(t){
   if($('cod')){$('cod').value=d;aoLer()}
 }
 function fecharScanner(){$('scanner').style.display='none';var l=leitor;leitor=null;if(l)l.stop().then(function(){l.clear()}).catch(function(){})}
-// fotos das folhas: uma ou várias, lidas em sequência
-function reduzir(f,ok,falhou){var img=new Image();
-  img.onload=function(){var k=Math.min(1,1600/Math.max(img.width,img.height)),c=document.createElement('canvas');c.width=img.width*k;c.height=img.height*k;c.getContext('2d').drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(img.src);ok(c.toDataURL('image/jpeg',.85).split(',')[1])};
-  img.onerror=function(){falhou('Não abriu a imagem.')};img.src=URL.createObjectURL(f)}
-function lerFoto(inp){var fotos=[].slice.call(inp.files),origem=$('fo').value,rel=[],lidas={};inp.value='';if(!fotos.length||ocupado)return;
-  function prox(i){
-    if(i>=fotos.length){$('msg').style.display='none';ir(tela);alert(rel.join('\n\n'));return}
-    var n='Foto '+(i+1)+': ',relogio,erro=function(m){clearInterval(relogio);rel.push(n+'NÃO LANÇADA. '+m);prox(i+1)};
-    reduzir(fotos[i],function(b64){
-      chama('lerFolha',[tk,b64,origem],function(r){clearInterval(relogio);
-        if(r.repetida&&!lidas[r.doc]&&!confirm(n+'a folha '+r.doc+' já foi lançada. Lançar de novo?')){rel.push(n+'pulada (já lançada).');prox(i+1);return}
-        var soma=r.itens.reduce(function(s,x){return s+x.qtd*x.unit},0);
-        chama('executar',[tk,'lote',r],function(d){D=d;lidas[r.doc]=1;
-          rel.push(n+r.itens.length+' linhas, soma '+R(soma)+'.'+(r.total?' Total na folha: '+R(r.total)+(Math.abs(soma-r.total)>0.005?'. NÃO BATE, confira linha por linha.':'. Bate.'):' Sem total na folha.'));prox(i+1)},erro)},erro);
-      var seg=0,mostra=function(){aviso('Lendo foto '+(i+1)+' de '+fotos.length+'... '+seg+'s');clearTimeout($('msg').t)};mostra();relogio=setInterval(function(){seg++;mostra()},1000)},erro)}
-  prox(0)}
-function chave(c){c=String(c).replace(/\D/g,'');return c?('0000'+c).slice(-4):''}
+function chave(c){c=String(c).trim().toUpperCase();if(/^S\d{3,}$/.test(c))return c;c=c.replace(/\D/g,'');return c?('0000'+c).slice(-4):''}
+function semEtiqueta(fn){var l=D.estoque.filter(function(x){return x.cod.charAt(0)=='S'});if(!l.length)return'';
+  return'<h3>Peças sem código</h3>'+l.map(function(x){return'<div class="lin"><div>'+h(x.desc)+' · '+x.qtd+' un</div><b>'+R(x.unit)+'</b><button class="sec" onclick="escolher(\''+x.cod+'\','+fn+')">+</button></div>'}).join('')}
+function escolher(c,fn){$('cod').value=c;fn()}
 function achar(){var c=chave($('cod').value);return D.estoque.filter(function(x){return x.cod==c})[0]}
 function addCesta(){var p=achar();if(!p){aviso('Código fora do estoque (ou sem conferência).');return}
   if(cesta.filter(function(x){return x.cod==p.cod}).length>=p.qtd){aviso('Não há mais unidades.');return}
@@ -103,8 +89,8 @@ function pagar(l){var v=$('d'+l).value;if(confirm('Registrar pagamento de '+R(v)
 function conferir(){var ls=D.pendentes.filter(function(x){return $('k'+x.l).checked}).map(function(x){return{l:x.l,cod:$('c'+x.l).value,desc:$('n'+x.l).value,qtd:$('q'+x.l).value,unit:Number($('u'+x.l).value)}});
   if(!ls.length){aviso('Marque as peças conferidas.');return}acao('conferir',{linhas:ls})}
 function excluir(l){var x=D.pendentes.filter(function(x){return x.l==l})[0];if(confirm('Excluir a linha '+x.cod+' '+x.desc+'?'))acao('excluir',{l:l,cod:x.cod})}
-function marcar(v){var fora=0;D.pendentes.forEach(function(x){var ok=/[1-9]/.test($('c'+x.l).value)&&Number($('q'+x.l).value)>0&&Number($('u'+x.l).value)>0;$('k'+x.l).checked=v&&ok;if(v&&!ok)fora++});soma();
-if(fora)alert(fora+' peça(s) sem código, quantidade ou valor ficaram desmarcadas.')}
+function marcar(v){var fora=0;D.pendentes.forEach(function(x){var ok=($('c'+x.l).value.trim()?/[1-9]/.test($('c'+x.l).value):$('n'+x.l).value.trim()!='')&&Number($('q'+x.l).value)>0&&Number($('u'+x.l).value)>0;$('k'+x.l).checked=v&&ok;if(v&&!ok)fora++});soma();
+if(fora)alert(fora+' peça(s) sem descrição, quantidade ou valor ficaram desmarcadas.')}
 function soma(){var t=0,n=0;D.pendentes.forEach(function(x){if($('k'+x.l).checked){t+=$('q'+x.l).value*$('u'+x.l).value;n+=Number($('q'+x.l).value)}});$('tot').textContent='Marcadas: '+n+' peças · '+R(t)}
 function historico(){var n=$('hc').value;if(!n){$('hist').innerHTML='';return}
   var v=D.vendas.filter(function(x){return x.cliente==n}),r=D.receber.filter(function(x){return x.cliente==n});
@@ -118,7 +104,7 @@ inicio:function(){var a=D.acerto,g=D.ganho;return'<div class="grade">'+card('ven
 clientes:function(){return'<div class="card"><h3>Nova cliente</h3><input id="cn" placeholder="Nome"><input id="ct" inputmode="tel" placeholder="Telefone com DDD"><button onclick="acao(\'cliente\',{nome:$(\'cn\').value,tel:$(\'ct\').value})">Cadastrar</button></div>'+
  '<div class="card"><h3>Histórico</h3><select id="hc" onchange="historico()"><option value="">Escolha</option>'+opc(D.clientes.map(function(c){return c.nome}))+'</select><div id="hist"></div></div>'},
 venda:function(){var t=cesta.reduce(function(s,x){return s+x.unit},0);var s=function(l,v){return l.map(function(x){return'<option'+(x==v?' selected':'')+'>'+h(x)+'</option>'}).join('')};
- return'<div class="card"><h3>Venda</h3><select id="vc"><option value="">Cliente</option>'+s(D.clientes.map(function(c){return c.nome}),venda.c)+'</select><button class="sec" onclick="guardaForm();ir(\'clientes\')">+ Nova cliente</button>'+campoCodigo('addCesta')+'</div>'+
+ return'<div class="card"><h3>Venda</h3><select id="vc"><option value="">Cliente</option>'+s(D.clientes.map(function(c){return c.nome}),venda.c)+'</select><button class="sec" onclick="guardaForm();ir(\'clientes\')">+ Nova cliente</button>'+campoCodigo('addCesta')+semEtiqueta('addCesta')+'</div>'+
  '<div class="card">'+cesta.map(function(x,i){return'<div class="lin"><div>'+x.cod+' '+h(x.desc)+'</div><b>'+R(x.unit)+'</b><button class="sec" onclick="guardaForm();cesta.splice('+i+',1);ir(\'venda\')">✕</button></div>'}).join('')+'<h3>Total '+R(t)+'</h3>'+
  'Forma<select id="vf">'+s(['CARTEIRA','PIX','DINHEIRO','CARTÃO'],venda.f)+'</select>Parcelas<select id="vp">'+s(['1','2','3','4','5','6'],venda.p)+'</select>'+
  '<div class="lin"><div>Liberar 5x/6x</div><input type="checkbox" id="vl"'+(venda.l?' checked':'')+'></div>Quem recebe (PIX/dinheiro à vista)<select id="vq">'+s(['MARCÍLIA','PURO LUXO'],venda.q)+'</select>'+
@@ -128,13 +114,12 @@ receber:function(){var l=D.receber.filter(function(x){return x.saldo>0}).sort(fu
  (l.map(function(x){var c=D.clientes.filter(function(c){return c.nome==x.cliente})[0]||{},tel=String(c.tel||'').replace(/\D/g,'');
  return'<div class="lin"><div class="'+(atrasada(x.venc)?'atr':'')+'"><b>'+h(x.cliente)+'</b><br>'+x.parcela+' · '+x.venc+(tel?' · <a target="_blank" href="https://wa.me/55'+tel+'?text='+encodeURIComponent('Oi! Passando para lembrar da parcela '+x.parcela+' de '+R(x.saldo)+', vencimento '+x.venc+'.')+'">WhatsApp</a>':'')+'</div><input type="number" step="0.01" id="r'+x.l+'" value="'+x.saldo+'"><button onclick="receber('+x.l+')">✔</button></div>'}).join('')||'<p>Nada em aberto.</p>')+'</div>'},
 entrada:function(){var tot={};D.pendentes.forEach(function(x){tot[x.doc]=(tot[x.doc]||0)+x.qtd*x.unit});
- return'<div class="card"><h3>Ler folha por foto</h3><select id="fo"><option>REMESSA</option><option>NOTINHA</option></select><button onclick="$(\'foto\').click()">📷 Tirar foto</button><input id="foto" type="file" accept="image/*" capture="environment" style="display:none" onchange="lerFoto(this)"><button class="sec" onclick="$(\'fotos\').click()">🖼️ Escolher várias fotos</button><input id="fotos" type="file" accept="image/*" multiple style="display:none" onchange="lerFoto(this)"></div>'+
- '<div class="card"><h3>Cadastrar manualmente</h3><select id="eo"><option>REMESSA</option><option>NOTINHA</option></select><input id="ed" placeholder="Nº ou data da folha"><input id="ec" inputmode="numeric" placeholder="Código"><input id="en" placeholder="Descrição"><input id="eq" type="number" value="1"><input id="eu" type="number" step="0.01" placeholder="Valor unitário">'+
+ return'<div class="card"><h3>Cadastrar manualmente</h3><select id="eo"><option>REMESSA</option><option>NOTINHA</option></select><input id="ed" placeholder="Nº ou data da folha"><input id="ec" inputmode="numeric" placeholder="Código (vazio se não tiver)"><input id="en" placeholder="Descrição"><input id="eq" type="number" value="1"><input id="eu" type="number" step="0.01" placeholder="Valor unitário">'+
  '<button onclick="acao(\'entrada\',{origem:$(\'eo\').value,doc:$(\'ed\').value,cod:$(\'ec\').value,desc:$(\'en\').value,qtd:$(\'eq\').value,unit:Number($(\'eu\').value)})">Lançar para conferência</button></div>'+
  '<div class="card"><h3>Conferência</h3>'+Object.keys(tot).map(function(d){return'<div>Folha '+h(d)+': '+R(tot[d])+' a conferir</div>'}).join('')+'<b id="tot">Marcadas: 0 peças</b><button class="sec" onclick="marcar(true)">Marcar todas</button>'+
  D.pendentes.map(function(x){return'<div class="linha"><small>'+h(x.doc)+'</small><div class="par"><input id="c'+x.l+'" value="'+h(x.cod)+'" inputmode="numeric"><input id="n'+x.l+'" value="'+h(x.desc)+'"></div><div class="par"><input type="number" id="q'+x.l+'" value="'+x.qtd+'" onchange="soma()"><input type="number" step="0.01" id="u'+x.l+'" value="'+x.unit+'" onchange="soma()"><input type="checkbox" id="k'+x.l+'" onchange="soma()"><button class="sec" onclick="excluir('+x.l+')">✕</button></div></div>'}).join('')+
  '<button onclick="conferir()">OK, cadastrar marcadas</button></div>'},
-devolucao:function(){return'<div class="card"><h3>Devolução</h3>'+campoCodigo('devolver')+'</div><div class="card"><h3>Estoque</h3>'+tab(D.estoque.map(function(x){return[x.cod+' '+h(x.desc)+' · '+x.qtd+' un',R(x.unit)]}))+'</div>'},
+devolucao:function(){return'<div class="card"><h3>Devolução</h3>'+campoCodigo('devolver')+semEtiqueta('devolver')+'</div><div class="card"><h3>Estoque</h3>'+tab(D.estoque.map(function(x){return[x.cod+' '+h(x.desc)+' · '+x.qtd+' un',R(x.unit)]}))+'</div>'},
 fechamento:function(){var a=D.acerto;return'<div class="card"><h3>Acerto em aberto</h3>'+tab([['Remessa',R(a.remessa)],['Notinhas',R(a.notinhas)],['Devoluções já feitas',R(a.devolvido)],['Sobra nas bandejas (vai devolver)',R(a.sobra)],['<b>Total vendido</b>','<b>'+R(a.vendido)+'</b>'],['Peças: vieram / devolver / vendidas',a.pVieram+' / '+(a.pDev+a.pSobra)+' / '+a.pVend],['Diferença sem explicação',a.diferenca?'<b class="atr">'+R(a.diferenca)+'</b>':R(0)],['Parte da Puro Luxo',R(a.parteEmpresa)],['Cartão e PIX já na empresa',R(a.direto)],['PIX e dinheiro com a Marcília',R(a.comMarcilia)],['<b>Ganho da Marcília</b>','<b>'+R(a.ganho)+'</b>']])+
  (a.pendentes?'<p class="atr">Há '+a.pendentes+' peças sem conferência.</p>':'')+'<button onclick="if(confirm(\'Fechar o acerto? As peças que sobraram viram devolução e são geradas 3 duplicatas.\'))acao(\'fechar\',{})">Fechar acerto</button></div>'+
  '<div class="card"><h3>Vendas do acerto</h3>'+tab(a.itens.map(function(x){return[h(x.cliente)+' · '+h(x.desc)+' · '+x.forma+(x.quem?' → '+x.quem:''),R(x.valor)]}))+'</div>'},
